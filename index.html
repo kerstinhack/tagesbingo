@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#dfeadb">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Tagesbingo">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<title>Tagesbingo</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap">
+<style>
+/* Layout: Wochentag groß oben, darunter ein 3x3-Raster aus quadratischen Feldern; Tippen hakt ab, Stift bearbeitet. */
+:root {
+  --bg: #dfeadb;
+  --surface: #f7faf4;
+  --line: #b9ceb3;
+  --fg: #26332a;
+  --muted: #587060;
+  --done: #3f8f5f;
+  --done-fg: #ffffff;
+  --accent: #2f6f4a;
+  --font-display: "Space Grotesk", system-ui, sans-serif;
+  --font-body: "Inter", system-ui, sans-serif;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html, body { min-height: 100%; }
+body {
+  background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 16px;
+  padding-block: 20px 28px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  -webkit-tap-highlight-color: transparent;
+}
+main { max-width: 520px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+header { display: flex; flex-direction: column; gap: 2px; }
+h1 {
+  font-family: var(--font-display); font-weight: 700; font-size: clamp(2.2rem, 11vw, 3.2rem);
+  line-height: 1.05; margin: 0; letter-spacing: -0.01em; text-wrap: balance;
+}
+.date { color: var(--muted); font-size: 0.95rem; }
+.grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.cell {
+  position: relative; aspect-ratio: 1; min-width: 0; padding: 10px 8px;
+  background: var(--surface); color: var(--fg); border: 1.5px solid var(--line); border-radius: 10px;
+  display: flex; align-items: center; justify-content: center; text-align: center;
+  font: 500 0.95rem/1.2 var(--font-body); overflow: hidden; cursor: pointer;
+  overflow-wrap: anywhere; hyphens: auto; transition: background 0.15s, border-color 0.15s;
+}
+.cell.small { font-size: 0.8rem; }
+.cell.empty { border-style: dashed; color: var(--muted); font-size: 1.6rem; font-weight: 400; }
+.cell.done { background: var(--done); border-color: var(--done); color: var(--done-fg); }
+.cell.done .txt { text-decoration: line-through; text-decoration-thickness: 1.5px; opacity: 0.92; }
+.cell:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.edit {
+  position: absolute; top: 2px; right: 2px; width: 34px; height: 34px; border: 0; background: transparent;
+  color: inherit; opacity: 0.55; font-size: 0.95rem; border-radius: 8px; cursor: pointer;
+}
+.status { display: flex; justify-content: space-between; align-items: center; gap: 12px; color: var(--muted); font-size: 0.95rem; }
+.status strong { color: var(--fg); font-variant-numeric: tabular-nums; }
+.bar { height: 8px; background: var(--line); border-radius: 99px; overflow: hidden; }
+.bar > i { display: block; height: 100%; width: 0; background: var(--done); transition: width 0.25s; }
+.msg { min-height: 1.4em; font-weight: 600; color: var(--done); }
+.link { background: none; border: 0; color: var(--muted); font: inherit; text-decoration: underline; padding: 8px 0; cursor: pointer; }
+.sheet-bg {
+  position: fixed; inset: 0; background: rgba(10, 14, 24, 0.5); display: flex; align-items: flex-end; justify-content: center;
+  padding: 0 max(12px, env(safe-area-inset-left, 0px)) max(12px, env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-right, 0px));
+}
+.sheet { width: 100%; max-width: 520px; background: var(--surface); border-radius: 16px; padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+.sheet label { font-weight: 600; }
+.sheet input {
+  font: inherit; font-size: 1rem; padding: 12px; border-radius: 10px; border: 1.5px solid var(--line);
+  background: var(--bg); color: var(--fg); width: 100%;
+}
+.row { display: flex; gap: 8px; flex-wrap: wrap; }
+.btn { flex: 1 1 auto; font: 600 1rem var(--font-body); padding: 12px 14px; border-radius: 10px; border: 1.5px solid var(--line); background: var(--surface); color: var(--fg); cursor: pointer; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+.btn.danger { color: #c0392b; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+
+<main>
+  <header>
+    <h1 id="weekday">Heute</h1>
+    <div class="date" id="date"></div>
+  </header>
+
+  <div class="grid" id="grid"></div>
+
+  <div>
+    <div class="status"><span><strong id="count">0</strong> von <span id="total">0</span> erledigt</span></div>
+    <div class="bar" style="margin-top:8px"><i id="fill"></i></div>
+  </div>
+  <div class="msg" id="msg" aria-live="polite"></div>
+  <button class="link" id="clear" type="button">Alle Felder leeren</button>
+</main>
+
+<div class="sheet-bg" id="sheetBg" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetLabel">
+    <label for="taskInput" id="sheetLabel">Aufgabe</label>
+    <input id="taskInput" type="text" maxlength="60" autocomplete="off" enterkeyhint="done" placeholder="Was steht an?">
+    <div class="row">
+      <button class="btn primary" id="save" type="button">Speichern</button>
+      <button class="btn" id="cancel" type="button">Abbrechen</button>
+    </div>
+    <button class="btn danger" id="del" type="button">Feld leeren</button>
+  </div>
+</div>
+
+<script>
+(function () {
+  var N = 9;
+  var now = new Date();
+  var key = "tagesbingo-" + now.getFullYear() + "-" + (now.getMonth() + 1) + "-" + now.getDate();
+  var state = { cells: [] };
+  var editing = -1;
+  var confirmClear = false;
+
+  try {
+    var raw = localStorage.getItem(key);
+    if (raw) state = JSON.parse(raw);
+  } catch (e) {}
+  if (!state || !Array.isArray(state.cells)) state = { cells: [] };
+  while (state.cells.length < N) state.cells.push({ t: "", d: false });
+
+  function save() { try { localStorage.setItem(key, JSON.stringify(state)); } catch (e) {} }
+
+  var wd = now.toLocaleDateString("de-DE", { weekday: "long" });
+  document.getElementById("weekday").textContent = wd;
+  document.getElementById("date").textContent = now.toLocaleDateString("de-DE", { day: "numeric", month: "long", year: "numeric" });
+  document.title = "Tagesbingo";
+
+  var grid = document.getElementById("grid");
+  var sheetBg = document.getElementById("sheetBg");
+  var input = document.getElementById("taskInput");
+
+  function render() {
+    grid.innerHTML = "";
+    var done = 0, filled = 0;
+    state.cells.forEach(function (c, i) {
+      var b = document.createElement("div");
+      b.className = "cell";
+      b.setAttribute("role", "button");
+      b.tabIndex = 0;
+      if (!c.t) {
+        b.classList.add("empty");
+        b.textContent = "+";
+        b.setAttribute("aria-label", "Feld " + (i + 1) + " ausfüllen");
+        b.addEventListener("click", function () { openSheet(i); });
+      } else {
+        filled++;
+        if (c.d) { b.classList.add("done"); done++; }
+        if (c.t.length > 28) b.classList.add("small");
+        var s = document.createElement("span");
+        s.className = "txt";
+        s.textContent = c.t;
+        b.appendChild(s);
+        b.setAttribute("aria-pressed", c.d ? "true" : "false");
+        b.setAttribute("aria-label", c.t + (c.d ? ", erledigt" : ", offen"));
+        b.addEventListener("click", function () { c.d = !c.d; save(); render(); });
+        var e = document.createElement("button");
+        e.type = "button"; e.className = "edit"; e.textContent = "✎";
+        e.setAttribute("aria-label", c.t + " bearbeiten");
+        e.addEventListener("click", function (ev) { ev.stopPropagation(); openSheet(i); });
+        b.appendChild(e);
+      }
+      b.addEventListener("keydown", function (ev) {
+        if (ev.target !== b) return;
+        if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); b.click(); }
+      });
+      grid.appendChild(b);
+    });
+    document.getElementById("count").textContent = done;
+    document.getElementById("total").textContent = filled;
+    document.getElementById("fill").style.width = (filled ? Math.round(done / filled * 100) : 0) + "%";
+    var m = document.getElementById("msg");
+    m.textContent = filled && done === filled ? (filled === N ? "Bingo! Alles geschafft." : "Alles Eingetragene ist erledigt.") : "";
+  }
+
+  function openSheet(i) {
+    editing = i;
+    input.value = state.cells[i].t;
+    document.getElementById("del").hidden = !state.cells[i].t;
+    sheetBg.hidden = false;
+    setTimeout(function () { input.focus(); }, 30);
+  }
+  function closeSheet() { sheetBg.hidden = true; editing = -1; }
+  function commit() {
+    var v = input.value.trim();
+    if (editing >= 0) {
+      var c = state.cells[editing];
+      if (v !== c.t) c.d = false;
+      c.t = v;
+      if (!v) c.d = false;
+      save(); render();
+    }
+    closeSheet();
+  }
+  document.getElementById("save").addEventListener("click", commit);
+  document.getElementById("cancel").addEventListener("click", closeSheet);
+  document.getElementById("del").addEventListener("click", function () {
+    if (editing >= 0) { state.cells[editing] = { t: "", d: false }; save(); render(); }
+    closeSheet();
+  });
+  input.addEventListener("keydown", function (ev) {
+    if (ev.key === "Enter") commit();
+    if (ev.key === "Escape") closeSheet();
+  });
+  sheetBg.addEventListener("click", function (ev) { if (ev.target === sheetBg) closeSheet(); });
+
+  var clearBtn = document.getElementById("clear");
+  clearBtn.addEventListener("click", function () {
+    if (!confirmClear) {
+      confirmClear = true;
+      clearBtn.textContent = "Wirklich alle 9 Felder leeren? Nochmal tippen.";
+      setTimeout(function () { confirmClear = false; clearBtn.textContent = "Alle Felder leeren"; }, 4000);
+      return;
+    }
+    state.cells = [];
+    while (state.cells.length < N) state.cells.push({ t: "", d: false });
+    confirmClear = false;
+    clearBtn.textContent = "Alle Felder leeren";
+    save(); render();
+  });
+
+  render();
+
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "visible" && new Date().getDate() !== now.getDate()) location.reload();
+  });
+})();
+</script>
+
+</body>
+</html>
