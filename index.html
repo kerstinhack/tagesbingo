@@ -44,6 +44,19 @@ h1 {
   line-height: 1.05; margin: 0; letter-spacing: -0.01em; text-wrap: balance;
 }
 .date { color: var(--muted); font-size: 0.95rem; }
+.days { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 4px; scrollbar-width: none; }
+.days::-webkit-scrollbar { display: none; }
+.day {
+  flex: 1 0 42px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 0;
+  background: var(--surface); color: var(--fg); border: 1.5px solid var(--line); border-radius: 10px;
+  font: 500 0.75rem var(--font-body); cursor: pointer; position: relative;
+}
+.day b { font: 700 1.05rem var(--font-display); font-variant-numeric: tabular-nums; }
+.day[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--surface); }
+.day.has::after { content: ""; position: absolute; bottom: 3px; width: 5px; height: 5px; border-radius: 50%; background: var(--done); }
+.day[aria-pressed="true"].has::after { background: var(--surface); }
+.day.today { border-width: 2px; border-color: var(--accent); }
+.date b { color: var(--accent); font-weight: 600; }
 .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .cell {
   position: relative; aspect-ratio: 1; min-width: 0; padding: 10px 8px;
@@ -92,6 +105,8 @@ h1 {
     <div class="date" id="date"></div>
   </header>
 
+  <nav class="days" id="days" aria-label="Tag wählen"></nav>
+
   <div class="grid" id="grid"></div>
 
   <div>
@@ -99,7 +114,7 @@ h1 {
     <div class="bar" style="margin-top:8px"><i id="fill"></i></div>
   </div>
   <div class="msg" id="msg" aria-live="polite"></div>
-  <button class="link" id="clear" type="button">Alle Felder leeren</button>
+  <button class="link" id="clear" type="button">Alle Felder dieses Tages leeren</button>
 </main>
 
 <div class="sheet-bg" id="sheetBg" hidden>
@@ -116,32 +131,77 @@ h1 {
 
 <script>
 (function () {
-  var N = 9;
-  var now = new Date();
-  var key = "tagesbingo-" + now.getFullYear() + "-" + (now.getMonth() + 1) + "-" + now.getDate();
-  var state = { cells: [] };
+  var N = 9, DAYS = 8; // heute plus eine Woche im Voraus
+  var today = new Date(); today.setHours(0, 0, 0, 0);
+  var sel = 0;
   var editing = -1;
   var confirmClear = false;
+  var CLEAR_TXT = "Alle Felder dieses Tages leeren";
 
-  try {
-    var raw = localStorage.getItem(key);
-    if (raw) state = JSON.parse(raw);
-  } catch (e) {}
-  if (!state || !Array.isArray(state.cells)) state = { cells: [] };
-  while (state.cells.length < N) state.cells.push({ t: "", d: false });
+  function dayAt(off) { var d = new Date(today); d.setDate(d.getDate() + off); return d; }
+  function keyOf(d) { return "tagesbingo-" + d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate(); }
+  function fresh() { var c = []; while (c.length < N) c.push({ t: "", d: false }); return { cells: c }; }
+  function load(d) {
+    try {
+      var raw = localStorage.getItem(keyOf(d));
+      if (raw) {
+        var s = JSON.parse(raw);
+        if (s && Array.isArray(s.cells)) { while (s.cells.length < N) s.cells.push({ t: "", d: false }); return s; }
+      }
+    } catch (e) {}
+    return fresh();
+  }
+  function hasTasks(d) { return load(d).cells.some(function (c) { return c.t; }); }
 
-  function save() { try { localStorage.setItem(key, JSON.stringify(state)); } catch (e) {} }
-
-  var wd = now.toLocaleDateString("de-DE", { weekday: "long" });
-  document.getElementById("weekday").textContent = wd;
-  document.getElementById("date").textContent = now.toLocaleDateString("de-DE", { day: "numeric", month: "long", year: "numeric" });
-  document.title = "Tagesbingo";
+  var state = load(dayAt(sel));
+  function save() { try { localStorage.setItem(keyOf(dayAt(sel)), JSON.stringify(state)); } catch (e) {} }
 
   var grid = document.getElementById("grid");
   var sheetBg = document.getElementById("sheetBg");
   var input = document.getElementById("taskInput");
+  var clearBtn = document.getElementById("clear");
+
+  function renderHeader() {
+    var d = dayAt(sel);
+    document.getElementById("weekday").textContent = d.toLocaleDateString("de-DE", { weekday: "long" });
+    var label = sel === 0 ? "Heute" : sel === 1 ? "Morgen" : "";
+    var dateEl = document.getElementById("date");
+    dateEl.textContent = "";
+    if (label) { var b = document.createElement("b"); b.textContent = label; dateEl.appendChild(b); dateEl.appendChild(document.createTextNode(" · ")); }
+    dateEl.appendChild(document.createTextNode(d.toLocaleDateString("de-DE", { day: "numeric", month: "long", year: "numeric" })));
+  }
+
+  function renderDays() {
+    var nav = document.getElementById("days");
+    nav.innerHTML = "";
+    for (var k = 0; k < DAYS; k++) (function (k) {
+      var d = dayAt(k);
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "day" + (k === 0 ? " today" : "") + (hasTasks(d) ? " has" : "");
+      b.setAttribute("aria-pressed", k === sel ? "true" : "false");
+      b.setAttribute("aria-label", d.toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long" }));
+      var w = document.createElement("span");
+      w.textContent = d.toLocaleDateString("de-DE", { weekday: "short" }).replace(".", "");
+      var n = document.createElement("b");
+      n.textContent = d.getDate();
+      b.appendChild(w); b.appendChild(n);
+      b.addEventListener("click", function () { go(k); });
+      nav.appendChild(b);
+    })(k);
+  }
+
+  function go(k) {
+    if (k < 0 || k >= DAYS || k === sel) return;
+    sel = k;
+    state = load(dayAt(sel));
+    confirmClear = false; clearBtn.textContent = CLEAR_TXT;
+    render();
+  }
 
   function render() {
+    renderHeader();
+    renderDays();
     grid.innerHTML = "";
     var done = 0, filled = 0;
     state.cells.forEach(function (c, i) {
@@ -215,25 +275,32 @@ h1 {
   });
   sheetBg.addEventListener("click", function (ev) { if (ev.target === sheetBg) closeSheet(); });
 
-  var clearBtn = document.getElementById("clear");
   clearBtn.addEventListener("click", function () {
     if (!confirmClear) {
       confirmClear = true;
-      clearBtn.textContent = "Wirklich alle 9 Felder leeren? Nochmal tippen.";
-      setTimeout(function () { confirmClear = false; clearBtn.textContent = "Alle Felder leeren"; }, 4000);
+      clearBtn.textContent = "Wirklich alle 9 Felder dieses Tages leeren? Nochmal tippen.";
+      setTimeout(function () { confirmClear = false; clearBtn.textContent = CLEAR_TXT; }, 4000);
       return;
     }
-    state.cells = [];
-    while (state.cells.length < N) state.cells.push({ t: "", d: false });
+    state = fresh();
     confirmClear = false;
-    clearBtn.textContent = "Alle Felder leeren";
+    clearBtn.textContent = CLEAR_TXT;
     save(); render();
   });
 
+  // Wischen: nach links = nächster Tag, nach rechts = Tag davor
+  var sx = 0, sy = 0;
+  grid.addEventListener("touchstart", function (ev) { sx = ev.touches[0].clientX; sy = ev.touches[0].clientY; }, { passive: true });
+  grid.addEventListener("touchend", function (ev) {
+    var t = ev.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy;
+    if (Math.abs(dx) > 60 && Math.abs(dy) < 45) go(sel + (dx < 0 ? 1 : -1));
+  }, { passive: true });
+
   render();
 
+  // Neuer Kalendertag: beim Zurückkehren in die App neu laden, damit "Heute" stimmt
   document.addEventListener("visibilitychange", function () {
-    if (document.visibilityState === "visible" && new Date().getDate() !== now.getDate()) location.reload();
+    if (document.visibilityState === "visible" && new Date().toDateString() !== today.toDateString()) location.reload();
   });
 })();
 </script>
