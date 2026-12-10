@@ -56,6 +56,7 @@ h1 {
 .day.has::after { content: ""; position: absolute; bottom: 3px; width: 5px; height: 5px; border-radius: 50%; background: var(--done); }
 .day[aria-pressed="true"].has::after { background: var(--surface); }
 .day.today { border-width: 2px; border-color: var(--accent); }
+.moved { position: absolute; top: 4px; left: 7px; font-size: 0.85rem; opacity: 0.6; }
 .date b { color: var(--accent); font-weight: 600; }
 .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .cell {
@@ -153,6 +154,41 @@ h1 {
   }
   function hasTasks(d) { return load(d).cells.some(function (c) { return c.t; }); }
 
+  function ymd(d) { return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate(); }
+  function saveDay(d, s) { try { localStorage.setItem(keyOf(d), JSON.stringify(s)); } catch (e) {} }
+
+  // Unerledigtes von vergangenen Tagen wandert in die ersten freien Felder von heute.
+  // Ist heute voll, geht der Rest in den nächsten Tag usw.
+  function rollover() {
+    var RK = "tagesbingo-rollover";
+    try {
+      var last = localStorage.getItem(RK);
+      if (last === ymd(today)) return;
+      var startOff = -1;
+      if (last) {
+        var p = last.split("-");
+        var diff = Math.round((today - new Date(+p[0], +p[1] - 1, +p[2])) / 86400000);
+        if (diff >= 1) startOff = -Math.min(diff, 30);
+      }
+      var carry = [], off, d, s;
+      for (off = startOff; off <= -1; off++) {
+        d = dayAt(off); s = load(d);
+        var changed = false;
+        s.cells.forEach(function (c, i) {
+          if (c.t && !c.d) { carry.push({ t: c.t, d: false, m: true }); s.cells[i] = { t: "", d: false }; changed = true; }
+        });
+        if (changed) saveDay(d, s);
+      }
+      for (off = 0; carry.length && off < 60; off++) {
+        d = dayAt(off); s = load(d);
+        s.cells.forEach(function (c, i) { if (!c.t && carry.length) s.cells[i] = carry.shift(); });
+        saveDay(d, s);
+      }
+      localStorage.setItem(RK, ymd(today));
+    } catch (e) {}
+  }
+  rollover();
+
   var state = load(dayAt(sel));
   function save() { try { localStorage.setItem(keyOf(dayAt(sel)), JSON.stringify(state)); } catch (e) {} }
 
@@ -222,6 +258,11 @@ h1 {
         s.className = "txt";
         s.textContent = c.t;
         b.appendChild(s);
+        if (c.m) {
+          var mv = document.createElement("span");
+          mv.className = "moved"; mv.textContent = "↻"; mv.title = "Von einem früheren Tag übertragen";
+          b.appendChild(mv);
+        }
         b.setAttribute("aria-pressed", c.d ? "true" : "false");
         b.setAttribute("aria-label", c.t + (c.d ? ", erledigt" : ", offen"));
         b.addEventListener("click", function () { c.d = !c.d; save(); render(); });
@@ -256,7 +297,7 @@ h1 {
     var v = input.value.trim();
     if (editing >= 0) {
       var c = state.cells[editing];
-      if (v !== c.t) c.d = false;
+      if (v !== c.t) { c.d = false; delete c.m; }
       c.t = v;
       if (!v) c.d = false;
       save(); render();
